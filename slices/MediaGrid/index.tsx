@@ -635,13 +635,38 @@ export function CustomVideoPlayer({
     if (ref.current) ref.current.muted = muted;
   }, [muted]);
 
+  // Don't touch the network until the video is nearly on screen. Every player
+  // used to wire up its source the moment the page mounted, so a page with
+  // twenty films opened twenty HLS streams at once — three round trips each to
+  // Vimeo — and they all fought for the same bandwidth. The one you were
+  // actually looking at was starved by the nineteen you weren't.
+  //
+  // 600px of margin means the stream is already loading by the time the video
+  // scrolls into view, so this costs nothing in responsiveness.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setArmed(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "600px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // Wire the source up here rather than via the <video src> attribute so HLS
   // (.m3u8) streams can be routed through hls.js on browsers that lack native
   // HLS. Plain .mp4 (and Safari, which plays HLS natively) just get the src set
   // directly.
   useEffect(() => {
     const video = ref.current;
-    if (!video) return;
+    if (!video || !armed) return;
 
     // Set before the source loads: a browser decides whether to allow
     // autoplay at load time, and an element that is not yet muted then is
@@ -674,7 +699,7 @@ export function CustomVideoPlayer({
     // `muted` is deliberately not a dependency: it is only read to seed the
     // element, and re-running this would reload the video on every mute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, autoplay]);
+  }, [src, autoplay, armed]);
 
   // Play only while on screen. Without this every autoplaying video on the
   // page downloads and decodes at once, which is what makes a phone stutter.
